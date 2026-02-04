@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OTP Demo — Web UI</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#60a5fa;--muted:#94a3b8;--success:#16a34a;--danger:#ef4444}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;background:linear-gradient(180deg,#071028 0%, #0b1220 100%);color:#e6eef8;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{width:100%;max-width:480px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border-radius:14px;padding:24px;box-shadow:0 8px 30px rgba(2,6,23,0.6);}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    .row{display:flex;gap:12px;align-items:center}
+    .center{display:flex;gap:12px;align-items:center;justify-content:center}
+    .otp-display{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,monospace;background:rgba(255,255,255,0.02);padding:14px;border-radius:10px;display:flex;align-items:center;justify-content:space-between}
+    .big-otp{letter-spacing:6px;font-size:22px}
+    button{background:transparent;color:var(--accent);border:1px solid rgba(96,165,250,0.12);padding:8px 12px;border-radius:10px;cursor:pointer}
+    button.primary{background:linear-gradient(90deg,var(--accent),#3b82f6);color:#021025;border:none}
+    button.ghost{background:transparent;border:1px dashed rgba(255,255,255,0.03)}
+    input[type="text"]{width:100%;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit}
+    .muted{color:var(--muted);font-size:13px}
+    .hint{font-size:13px;color:var(--muted)}
+    .footer{margin-top:16px;display:flex;justify-content:space-between;align-items:center}
+    .success{color:var(--success)}
+    .danger{color:var(--danger)}
+    .small{font-size:13px}
+    .badge{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.02);font-weight:600}
+  </style>
+</head>
+<body>
+  <main class="card" role="main">
+    <h1>OTP Demo — Web Interface</h1>
+    <p class="lead">This page simulates sending an OTP and verifying it (30s expiry). It runs entirely in your browser.</p>
+
+    <div style="margin-bottom:12px">
+      <div class="row" style="margin-bottom:8px">
+        <button id="sendBtn" class="primary">Send / Generate OTP</button>
+        <button id="resendBtn" class="ghost" disabled>Resend</button>
+        <div class="badge" id="statusBadge">Ready</div>
+      </div>
+
+      <div class="otp-display" aria-live="polite">
+        <div>
+          <div class="muted">OTP</div>
+          <div class="big-otp" id="otpValue">— — — — — —</div>
+        </div>
+        <div style="text-align:right">
+          <div class="muted">Expires in</div>
+          <div class="small" id="countdown">00:00</div>
+        </div>
+      </div>
+    </div>
+
+    <label for="otpInput" class="muted">Enter OTP</label>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <input id="otpInput" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP" />
+      <button id="verifyBtn">Verify</button>
+    </div>
+
+    <div class="footer">
+      <div class="hint">Tip: This demo uses browser crypto for random generation.</div>
+      <div id="result" class="muted"></div>
+    </div>
+  </main>
+
+  <script>
+    // --- Configuration ---
+    const OTP_LENGTH = 6;
+    const OTP_TTL = 30; // seconds
+
+    // --- Elements ---
+    const sendBtn = document.getElementById('sendBtn');
+    const resendBtn = document.getElementById('resendBtn');
+    const otpValueEl = document.getElementById('otpValue');
+    const countdownEl = document.getElementById('countdown');
+    const otpInput = document.getElementById('otpInput');
+    const verifyBtn = document.getElementById('verifyBtn');
+    const resultEl = document.getElementById('result');
+    const statusBadge = document.getElementById('statusBadge');
+
+    // --- State ---
+    let currentOtp = null;
+    let expiresAt = 0;
+    let timerInterval = null;
+
+    // --- Utilities ---
+    function secureRandomDigit() {
+      // use crypto for secure randomness
+      const arr = new Uint8Array(1);
+      window.crypto.getRandomValues(arr);
+      return arr[0] % 10;
+    }
+
+    function generateOtp(length = OTP_LENGTH) {
+      let s = '';
+      for (let i = 0; i < length; i++) s += String(secureRandomDigit());
+      return s;
+    }
+
+    function formatTimeLeft(seconds) {
+      const s = Math.max(0, Math.floor(seconds));
+      const mm = Math.floor(s / 60).toString().padStart(2, '0');
+      const ss = (s % 60).toString().padStart(2, '0');
+      return `${mm}:${ss}`;
+    }
+
+    function startCountdown() {
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        const left = expiresAt - Date.now();
+        if (left <= 0) {
+          countdownEl.textContent = '00:00';
+          clearInterval(timerInterval);
+          onOtpExpired();
+        } else {
+          countdownEl.textContent = formatTimeLeft(left / 1000);
+        }
+      }, 250);
+    }
+
+    function onOtpExpired() {
+      statusBadge.textContent = 'Expired';
+      statusBadge.className = 'badge danger';
+      resendBtn.disabled = false;
+      currentOtp = null;
+      resultEl.textContent = '';
+    }
+
+    // --- Actions ---
+    function sendOtp() {
+      currentOtp = generateOtp();
+      expiresAt = Date.now() + OTP_TTL * 1000;
+      otpValueEl.textContent = currentOtp;
+      statusBadge.textContent = 'Sent';
+      statusBadge.className = 'badge';
+      resendBtn.disabled = true; // disable resend until expiry
+      resultEl.textContent = '';
+      otpInput.value = '';
+      startCountdown();
+
+      // For UX: change the send button text briefly
+      sendBtn.textContent = 'Sent';
+      setTimeout(() => sendBtn.textContent = 'Send / Generate OTP', 1500);
+
+      // IMPORTANT: In a real app you'd send via SMS/email from a server.
+      // This demo shows the OTP directly for testing.
+    }
+
+    function verifyOtp() {
+      const entered = otpInput.value.trim();
+      if (!currentOtp) {
+        resultEl.textContent = 'No valid OTP. Please send/resend.';
+        resultEl.className = 'danger';
+        return;
+      }
+      if (Date.now() > expiresAt) {
+        onOtpExpired();
+        resultEl.textContent = 'OTP expired. Please resend.';
+        resultEl.className = 'danger';
+        return;
+      }
+      if (entered === currentOtp) {
+        resultEl.textContent = '✅ OTP verified successfully!';
+        resultEl.className = 'success';
+        // clear state to prevent reuse
+        currentOtp = null;
+        otpValueEl.textContent = '— — — — — —';
+        clearInterval(timerInterval);
+        countdownEl.textContent = '00:00';
+        statusBadge.textContent = 'Verified';
+        statusBadge.className = 'badge success';
+        resendBtn.disabled = false;
+      } else {
+        resultEl.textContent = '❌ Invalid OTP. Please try again.';
+        resultEl.className = 'danger';
+      }
+    }
+
+    // --- Event listeners ---
+    sendBtn.addEventListener('click', sendOtp);
+    resendBtn.addEventListener('click', sendOtp);
+    verifyBtn.addEventListener('click', verifyOtp);
+
+    // allow pressing Enter in input to verify
+    otpInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') verifyOtp();
+    });
+
+    // ensure input accepts only digits
+    otpInput.addEventListener('input', (e) => {
+      e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, OTP_LENGTH);
+    });
+
+    // initialize UI
+    countdownEl.textContent = '00:00';
+    otpValueEl.textContent = '— — — — — —';
+    statusBadge.textContent = 'Ready';
+  </script>
+</body>
+</html>
